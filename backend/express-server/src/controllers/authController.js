@@ -1,7 +1,7 @@
 const { supabase, supabaseDB } = require('../config/supabase');
 const bcrypt = require('bcrypt');
 
-// Temporary storage for OTP and registration data
+
 const tempRegistrationData = new Map();
 const tempLogins = new Map();
 const tempPasswordResets = new Map();
