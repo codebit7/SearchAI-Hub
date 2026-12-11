@@ -3,6 +3,7 @@ const express = require('express');
 const router = express.Router();
 const {
   signUp,
+  resendSignupOTP,
   verifyOTP,
   loginWithPasswordAndOTP,
   verifyLoginOTP,
@@ -14,6 +15,7 @@ const { adminMiddleware } = require('../middleware/adminMiddleware');
 
 // Registration routes (USERS ONLY)
 router.post('/signup', signUp);
+router.post('/resend-signup-otp', resendSignupOTP);
 router.post('/verify-otp', verifyOTP);
 
 // Unified Login routes (BOTH USERS AND ADMINS)
