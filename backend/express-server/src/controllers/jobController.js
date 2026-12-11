@@ -8,23 +8,36 @@ const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
 
 // Check if .env is loaded
+const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
 console.log('Loading Supabase from .env:', {
-  hasUrl: !!process.env.SUPABASE_URL,
+  hasUrl: !!supabaseUrl,
   hasKey: !!process.env.SUPABASE_ANON_KEY
 });
 
 const supabase = createClient(
-  process.env.SUPABASE_URL,
+  supabaseUrl,
   process.env.SUPABASE_ANON_KEY,
   {
     auth: { persistSession: false }
   }
 );
 
+const createUserSupabase = (accessToken) => createClient(supabaseUrl, process.env.SUPABASE_ANON_KEY, {
+  global: {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  },
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false
+  }
+});
+
 console.log('Supabase client created:', typeof supabase);
 
 // Simple storage function
-const storeFirstJobInHistory = async (job, query, country, city, userId = null) => {
+const storeFirstJobInHistory = async (job, query, country, city, accessToken) => {
   try {
     console.log('Starting to store job in history...');
     
@@ -33,9 +46,20 @@ const storeFirstJobInHistory = async (job, query, country, city, userId = null) 
       return null;
     }
 
+    if (!accessToken) {
+      console.log('No bearer token; skipping job history storage');
+      return null;
+    }
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
+    if (authError || !user) {
+      console.error('Skipping job history storage because the bearer token is invalid:', authError?.message);
+      return null;
+    }
+
     const jobHistoryData = {
       id: uuidv4(),
-      user_id: userId || null,
+      user_id: user.id,
       job_id: job.id || uuidv4(),
       title: job.title || 'No title',
       company: job.company || 'No company',
@@ -61,15 +85,8 @@ const storeFirstJobInHistory = async (job, query, country, city, userId = null) 
 
     console.log('Attempting to insert into Supabase...');
     
-    // Test Supabase connection first
-    const testResponse = await supabase
-      .from('job_history')
-      .select('count', { count: 'exact', head: true });
-    
-    console.log('Supabase connection test:', testResponse.error ? 'Failed' : 'Success');
-    
     // Insert the data
-    const { data, error } = await supabase
+    const { data, error } = await createUserSupabase(accessToken)
       .from('job_history')
       .insert([jobHistoryData]);
 
@@ -130,7 +147,7 @@ const getJobHistory = async (req, res) => {
     console.log(`🔐 Fetching job history for authenticated user: ${currentUser.id}`);
 
     // 3. Query job_history for the authenticated user (no user_id needed in body)
-    const { data, error, count } = await supabase
+    const { data, error, count } = await createUserSupabase(token)
       .from('job_history')
       .select('*', { count: 'exact' })
       .eq('user_id', currentUser.id) // Automatically use ID from token
@@ -383,7 +400,7 @@ const searchJobs = async (req, res) => {
   const startTime = Date.now();
   
   try {
-    const { query, country, city, userId } = req.body;
+    const { query, country, city } = req.body;
 
     if (!query || query.trim().length === 0) {
       return res.status(400).json({
@@ -430,7 +447,10 @@ const searchJobs = async (req, res) => {
       console.log(`📋 First job to store: ${firstJob.title} at ${firstJob.company}`);
       
       // Call the storage function
-      storedJob = await storeFirstJobInHistory(firstJob, query, country, city, userId);
+      const accessToken = req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.slice(7)
+        : null;
+      storedJob = await storeFirstJobInHistory(firstJob, query, country, city, accessToken);
       
       if (storedJob) {
         console.log('✅ Job stored successfully in history');

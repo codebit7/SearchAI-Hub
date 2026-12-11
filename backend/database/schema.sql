@@ -24,6 +24,52 @@ CREATE TABLE IF NOT EXISTS public.search_history (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
+-- Product history table
+CREATE TABLE IF NOT EXISTS public.product_history (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    product_id UUID,
+    product_title TEXT,
+    product_price TEXT,
+    product_numeric_price NUMERIC(12, 2),
+    product_currency TEXT DEFAULT 'USD',
+    product_url TEXT,
+    product_image TEXT,
+    product_source TEXT,
+    product_rating TEXT,
+    product_reviews TEXT,
+    search_query TEXT,
+    visited_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_product_history_user_visited_at
+    ON public.product_history(user_id, visited_at DESC);
+
+-- Job history table
+CREATE TABLE IF NOT EXISTS public.job_history (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    job_id UUID,
+    title TEXT NOT NULL,
+    company TEXT,
+    location TEXT,
+    salary TEXT,
+    job_type TEXT,
+    experience TEXT,
+    description TEXT,
+    url TEXT,
+    posted TEXT,
+    type TEXT,
+    source TEXT,
+    query TEXT NOT NULL,
+    country TEXT,
+    city TEXT,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_job_history_user_created_at
+    ON public.job_history(user_id, created_at DESC);
+
 -- Items table for storing scraped data and embeddings
 CREATE TABLE IF NOT EXISTS public.items (
     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
@@ -194,6 +240,8 @@ $$;
 -- Row Level Security (RLS) policies
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.search_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.product_history ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.job_history ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_interactions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.recommendations_cache ENABLE ROW LEVEL SECURITY;
 
@@ -210,6 +258,24 @@ CREATE POLICY "Users can view own search history" ON public.search_history
 
 CREATE POLICY "Users can insert own search history" ON public.search_history
     FOR INSERT WITH CHECK (auth.uid() = user_id);
+
+-- Product history policies
+DROP POLICY IF EXISTS "Users can view own product history" ON public.product_history;
+CREATE POLICY "Users can view own product history" ON public.product_history
+    FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert own product history" ON public.product_history;
+CREATE POLICY "Users can insert own product history" ON public.product_history
+    FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
+
+-- Job history policies
+DROP POLICY IF EXISTS "Users can view own job history" ON public.job_history;
+CREATE POLICY "Users can view own job history" ON public.job_history
+    FOR SELECT TO authenticated USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert own job history" ON public.job_history;
+CREATE POLICY "Users can insert own job history" ON public.job_history
+    FOR INSERT TO authenticated WITH CHECK (auth.uid() = user_id);
 
 -- User interactions policies
 CREATE POLICY "Users can view own interactions" ON public.user_interactions
@@ -231,6 +297,9 @@ CREATE POLICY "Items are viewable by everyone" ON public.items
 
 -- Grant necessary permissions
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT ON public.job_history TO anon, authenticated;
+GRANT INSERT ON public.job_history TO authenticated;
+GRANT SELECT, INSERT ON public.product_history TO authenticated;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
