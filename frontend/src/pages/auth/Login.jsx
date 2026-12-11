@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, AlertCircle, Eye, EyeOff, ArrowLeft, Key } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 
-const API_BASE_URL = 'http://localhost:3001/api/auth';
+const API_BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/api/auth`;
 
 const Login = () => {
   const [formData, setFormData] = useState({

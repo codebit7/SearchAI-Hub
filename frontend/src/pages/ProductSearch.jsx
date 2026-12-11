@@ -563,8 +563,8 @@ const GeminiProductCard = ({ product, index }) => {
 // UPDATED: API function to fetch products with user_id
 const fetchProducts = async (searchData, userId) => {
   try {
-    // Use environment variable or default to localhost:3001
-    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+    // Use environment variable or default to localhost:3000
+    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
     
     const cacheKey = generateCacheKey(searchData, userId);
     
@@ -577,14 +577,6 @@ const fetchProducts = async (searchData, userId) => {
     const requestBody = {
       query: searchData.name
     };
-    
-    // ADD user_id to request body if available
-    if (userId) {
-      requestBody.userId = userId;
-      console.log('Sending request with userId:', userId);
-    } else {
-      console.log('No userId available, sending request without it');
-    }
     
     const response = await fetch(`${API_BASE_URL}/api/search/products`, {
       method: 'POST',
@@ -658,7 +650,7 @@ const fetchProducts = async (searchData, userId) => {
     console.error('Error fetching products:', error);
     
     if (error.message.includes('Failed to fetch') || error.message.includes('CORS')) {
-      throw new Error('Cannot connect to server. Please ensure the backend is running on localhost:3001');
+      throw new Error('Cannot connect to server. Please ensure the backend is running on localhost:3000');
     }
     
     throw error;

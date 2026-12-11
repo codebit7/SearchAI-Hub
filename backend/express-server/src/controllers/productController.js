@@ -5,9 +5,21 @@ const { v4: uuidv4 } = require('uuid');
 const { createClient } = require('@supabase/supabase-js');
 
 // Initialize Supabase client with your credentials
-const supabaseUrl = process.env.SUPABASE_URL || 'https://besgrgzpihuwzfkljxkv.supabase.co';
+const supabaseUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://besgrgzpihuwzfkljxkv.supabase.co';
 const supabaseKey = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImJlc2dyZ3pwaWh1d3pma2xqeGt2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTcwODA4NTksImV4cCI6MjA3MjY1Njg1OX0.JnOW092WkvidX7YY_0pueqg9SIzA_laClOC635-40l4';
 const supabase = createClient(supabaseUrl, supabaseKey);
+
+const createUserSupabase = (accessToken) => createClient(supabaseUrl, supabaseKey, {
+  global: {
+    headers: {
+      Authorization: `Bearer ${accessToken}`
+    }
+  },
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false
+  }
+});
 
 const stemmer = natural.PorterStemmer;
 
@@ -198,8 +210,18 @@ const processQueryWithNLP = async (query) => {
 };
 
 // Function to store product visit in Supabase
-const storeProductVisit = async (userId, productData) => {
+const storeProductVisit = async (productData, accessToken) => {
   try {
+    if (!accessToken) {
+      return { success: false, error: 'Authorization token required to store product history' };
+    }
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
+    if (authError || !user) {
+      return { success: false, error: authError ? authError.message : 'The authorization token is invalid' };
+    }
+
+    const userId = user.id;
     console.log('🔄 Attempting to store product visit for user:', userId);
     console.log('📦 Product data:', {
       title: productData.title,
@@ -225,7 +247,7 @@ const storeProductVisit = async (userId, productData) => {
 
     console.log('📝 Data to insert:', productHistoryData);
 
-    const { data, error } = await supabase
+    const { data, error } = await createUserSupabase(accessToken)
       .from('product_history')
       .insert([productHistoryData])
       .select();
@@ -244,9 +266,18 @@ const storeProductVisit = async (userId, productData) => {
 };
 
 // Function to get user's product visit history (UPDATED)
-const getUserProductHistory = async (userId, limit = 50) => {
+const getUserProductHistory = async (userId, limit = 50, accessToken) => {
   try {
-    const { data, error } = await supabase
+    if (!accessToken) {
+      return { success: false, error: 'Authorization token required to retrieve product history' };
+    }
+
+    const { data: { user }, error: authError } = await supabase.auth.getUser(accessToken);
+    if (authError || !user || user.id !== userId) {
+      return { success: false, error: 'Valid authorization token for this user required' };
+    }
+
+    const { data, error } = await createUserSupabase(accessToken)
       .from('product_history')
       .select('*')
       .eq('user_id', userId)
@@ -311,7 +342,7 @@ const getProductHistory = async (req, res) => {
     console.log(`🔐 Fetching product history for user: ${user.id}`);
 
     // 3. Query product_history filtered by user_id
-    const { data, error, count } = await supabase
+    const { data, error, count } = await createUserSupabase(token)
       .from('product_history')
       .select('*', { count: 'exact' })
       .eq('user_id', user.id) // Only show this user's history
@@ -1014,12 +1045,18 @@ const getSourcePriority = (source) => {
 
 // Fallback API
 const fallbackProductSearch = async (query) => {
+  const apiKey = process.env.RAINFOREST_API_KEY;
+  if (!apiKey) {
+    console.warn('Rainforest API fallback is disabled; set RAINFOREST_API_KEY to enable it.');
+    return [];
+  }
+
   try {
     console.log(`Using fallback API for: ${query}`);
     
     const response = await axios.get(`https://api.rainforestapi.com/request`, {
       params: {
-        api_key: 'demo',
+        api_key: apiKey,
         type: 'search',
         amazon_domain: 'amazon.com',
         search_term: query,
@@ -1047,66 +1084,14 @@ const fallbackProductSearch = async (query) => {
 
   } catch (error) {
     console.error('Fallback API also failed:', error.message);
-    return generateRealisticProducts(query, 50);
-  }
-};
-
-// Generate realistic mock products
-const generateRealisticProducts = (query, count = 50) => {
-  const brands = {
-    iphone: ['Apple iPhone', 'Renewed iPhone', 'Refurbished iPhone'],
-    laptop: ['Dell', 'HP', 'Lenovo', 'ASUS', 'Acer', 'MacBook'],
-    watch: ['Apple Watch', 'Samsung Galaxy Watch', 'Fitbit', 'Garmin'],
-    camera: ['Canon', 'Nikon', 'Sony', 'GoPro'],
-    default: ['Premium', 'Professional', 'Advanced', 'Standard']
-  };
-
-  const products = [];
-  let brandList = brands.default;
-  
-  Object.keys(brands).forEach(key => {
-    if (query.toLowerCase().includes(key)) {
-      brandList = brands[key];
-    }
-  });
-
-  for (let i = 1; i <= count; i++) {
-    const brand = brandList[i % brandList.length];
-    const price = 50 + (i * 23) % 1000;
-    const rating = 3.5 + (i * 0.1) % 1.5;
-    
-    products.push({
-      id: generateProductId(),
-      title: `${brand} ${query} ${i} (Latest Model)`,
-      price: `$${price.toFixed(2)}`,
-      rating: `${rating.toFixed(1)} out of 5 stars`,
-      reviews: `${(i * 17) % 500 + 50} reviews`,
-      description: `High-quality ${query} from ${brand}. Features include advanced technology, premium materials, and excellent performance.`,
-      url: `https://example.com/products/${query.replace(/\s+/g, '-')}-${i}`,
-      image: `https://picsum.photos/200/200?random=${i}&${Date.now()}`,
-      type: 'product',
-      source: 'Product Database',
-      searchQuery: query
-    });
-  }
-
-  console.log(`Generated ${products.length} realistic mock products`);
-  return products;
-};
-
-// Search history storage
-const storeSearchHistory = async (userId, query, processedQuery, resultCount) => {
-  try {
-    console.log('Storing search history:', { userId, originalQuery: query, resultCount });
-  } catch (error) {
-    console.error('Error storing search history:', error);
+    return [];
   }
 };
 
 // Main search function
 const searchProducts = async (req, res) => {
   try {
-    const { query, userId, minPrice, maxPrice } = req.body;
+    const { query, minPrice, maxPrice } = req.body;
 
     if (!query || query.trim().length === 0) {
       return res.status(400).json({
@@ -1115,7 +1100,7 @@ const searchProducts = async (req, res) => {
     }
 
     const processedQuery = await processQueryWithNLP(query);
-    console.log(`🔍 Searching for: ${query}, User ID: ${userId}`);
+    console.log(`🔍 Searching for: ${query}`);
     
     const searchResults = await scrapeProductsFromMultipleSources(processedQuery.processed);
 
@@ -1156,35 +1141,29 @@ const searchProducts = async (req, res) => {
     // Sort by price (lowest first)
     productsWithPrices.sort((a, b) => a.numericPrice - b.numericPrice);
 
-    // Store the first result in product_history if userId is provided
-    if (userId && productsWithPrices.length > 0) {
+    // Store the first result only when the request has a valid user session.
+    if (productsWithPrices.length > 0) {
       const firstProduct = productsWithPrices[0];
-      console.log('📊 First product to store:', {
-        title: firstProduct.title,
-        price: firstProduct.price,
-        userId: userId
-      });
-      
-      try {
-        const storeResult = await storeProductVisit(userId, {
+      const accessToken = req.headers.authorization?.startsWith('Bearer ')
+        ? req.headers.authorization.slice(7)
+        : null;
+
+      if (accessToken) {
+        const storeResult = await storeProductVisit({
           ...firstProduct,
           searchQuery: query
-        });
-        
+        }, accessToken);
+
         if (storeResult.success) {
           console.log('✅ Successfully stored first product in history');
         } else {
           console.error('❌ Failed to store first product:', storeResult.error);
         }
-      } catch (storeError) {
-        console.error('❌ Error storing product:', storeError);
+      } else {
+        console.log('⚠️ No bearer token; skipping product history storage');
       }
     } else {
-      console.log('⚠️ No userId provided or no products found, skipping history storage');
-    }
-
-    if (userId) {
-      await storeSearchHistory(userId, query, processedQuery, productsWithPrices.length);
+      console.log('⚠️ No products found, skipping history storage');
     }
 
     res.status(200).json({
@@ -1208,7 +1187,11 @@ const searchProducts = async (req, res) => {
 // New endpoint to track product visits
 const trackProductVisit = async (req, res) => {
   try {
-    const { userId, product } = req.body;
+    const { product } = req.body;
+    const userId = req.user.id;
+    const accessToken = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7)
+      : null;
 
     if (!userId || !product) {
       return res.status(400).json({
@@ -1217,7 +1200,7 @@ const trackProductVisit = async (req, res) => {
     }
 
     console.log('📝 Tracking product visit for user:', userId);
-    const result = await storeProductVisit(userId, product);
+    const result = await storeProductVisit(product, accessToken);
 
     if (result.success) {
       res.status(200).json({
@@ -1247,7 +1230,7 @@ const testSupabaseConnection = async () => {
   try {
     const { data, error } = await supabase
       .from('product_history')
-      .select('count')
+      .select('id')
       .limit(1);
     
     if (error) {

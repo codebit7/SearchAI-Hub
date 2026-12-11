@@ -14,7 +14,7 @@ const scholarshipsRoutes = require('./src/routes/scholarshipsRoutes');
 const adminRoutes = require('./src/routes/admin'); // Add this line
 
 const app = express();
-const PORT = process.env.PORT || 3001; // Changed to 3001 to match your API
+const PORT = process.env.PORT || 3000; // Changed to 3001 to match your API
 
 // Security middleware
 app.use(helmet());

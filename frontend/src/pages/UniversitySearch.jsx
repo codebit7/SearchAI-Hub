@@ -959,7 +959,7 @@ const UniversitySearch = () => {
 
       console.log('Sending university request to API:', requestBody);
 
-      const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+      const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       
       const response = await fetch(`${API_BASE_URL}/api/search/universities`, {
         method: 'POST',
@@ -1056,7 +1056,7 @@ const UniversitySearch = () => {
 
       console.log('Sending scholarship request to API:', requestBody);
 
-      const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+      const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
       
       const response = await fetch(`${API_BASE_URL}/api/search/scholarships`, {
         method: 'POST',

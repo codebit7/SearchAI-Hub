@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, AlertCircle, Eye, EyeOff, User, ArrowLeft } from 'lucide-react';
 import { useToast } from "@/hooks/use-toast";
 
-const API_BASE_URL = 'http://localhost:3001/api/auth';
+const API_BASE_URL = `${import.meta.env.VITE_API_URL || 'http://localhost:3000'}/api/auth`;
 
 const Register = () => {
   const [formData, setFormData] = useState({
@@ -107,7 +107,7 @@ const Register = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to register');
+        throw new Error(data.error || data.message || 'Failed to register');
       }
 
       toast({
@@ -150,7 +150,7 @@ const Register = () => {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to verify OTP');
+        throw new Error(data.error || data.message || 'Failed to verify OTP');
       }
 
       // Store session data in localStorage or state management
@@ -180,26 +180,20 @@ const Register = () => {
     setIsLoading(true);
     
     try {
-      // You might need a separate endpoint for resending OTP
-      // For now, we'll reuse the signup endpoint
-      const response = await fetch(`${API_BASE_URL}/signup`, {
+      const response = await fetch(`${API_BASE_URL}/resend-signup-otp`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          firstname: formData.firstname,
-          lastname: formData.lastname,
-          email: formData.email,
-          password: formData.password,
-          confirmpassword: formData.confirmpassword
+          email: formData.email
         })
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to resend OTP');
+        throw new Error(data.error || data.message || 'Failed to resend OTP');
       }
 
       toast({

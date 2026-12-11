@@ -1,10 +1,12 @@
 const { supabase, supabaseDB } = require('../config/supabase');
 const bcrypt = require('bcrypt');
 
-// Temporary storage for OTP and registration data
+
 const tempRegistrationData = new Map();
 const tempLogins = new Map();
 const tempPasswordResets = new Map();
+const emailRateLimitMessage =
+  'Supabase email sending is rate-limited. The built-in provider allows 2 emails per hour; configure custom SMTP or an Email Hook to raise the project limit to 5. Per-address cooldowns may still apply.';
 
 // Enhanced storage with debugging
 const enhancedTempStorage = {
@@ -121,13 +123,12 @@ const signUp = async (req, res) => {
       }
     });
 
-    if (signUpError) {
-      // Handle the specific case where user exists in Auth but not in our DB
-      if (signUpError.status === 422 && signUpError.code === 'user_already_exists') {
-        console.log('ℹ️ User exists in Auth but not in our DB, proceeding...');
-      } else {
-        throw signUpError;
-      }
+    const authUserAlreadyExists =
+      signUpError?.code === 'user_already_exists' ||
+      signUpData?.user?.identities?.length === 0;
+
+    if (signUpError && !authUserAlreadyExists) {
+      throw signUpError;
     }
 
     // Store registration data temporarily
@@ -139,15 +140,16 @@ const signUp = async (req, res) => {
       role: 'user'  // Always user for registration
     });
 
-    // Send OTP for verification
-    const { error: otpError } = await supabase.auth.signInWithOtp({
-      email,
-      options: {
-        shouldCreateUser: false // User already exists in Auth
-      }
-    });
+    // Supabase signUp sends the signup verification email. Only resend it when
+    // Auth already had an uncompleted signup for this email.
+    if (authUserAlreadyExists) {
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email
+      });
 
-    if (otpError) throw otpError;
+      if (resendError) throw resendError;
+    }
 
     return res.json({ 
       message: 'OTP sent to email for verification',
@@ -156,12 +158,49 @@ const signUp = async (req, res) => {
 
   } catch (error) {
     console.error('Registration error:', error);
-    
-    // Clean up on error
-    enhancedTempStorage.delete(email);
-    
-    return res.status(400).json({ 
-      error: error.message || 'Registration failed'
+
+    const isRateLimited = error.status === 429 || error.code === 'over_email_send_rate_limit';
+    if (!isRateLimited) {
+      enhancedTempStorage.delete(email);
+    }
+
+    return res.status(isRateLimited ? 429 : 400).json({
+      error: isRateLimited
+        ? emailRateLimitMessage
+        : error.message || 'Registration failed'
+    });
+  }
+};
+
+const resendSignupOTP = async (req, res) => {
+  const { email } = req.body;
+
+  if (!email || !enhancedTempStorage.get(email)) {
+    return res.status(400).json({
+      error: 'Registration session expired. Please start over.'
+    });
+  }
+
+  try {
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email
+    });
+
+    if (error) throw error;
+
+    return res.json({
+      message: 'A new verification code has been sent to your email',
+      email
+    });
+  } catch (error) {
+    console.error('Signup OTP resend error:', error);
+
+    const isRateLimited = error.status === 429 || error.code === 'over_email_send_rate_limit';
+    return res.status(isRateLimited ? 429 : 400).json({
+      error: isRateLimited
+        ? emailRateLimitMessage
+        : error.message || 'Failed to resend verification code'
     });
   }
 };
@@ -192,7 +231,7 @@ const verifyOTP = async (req, res) => {
     const { data: otpData, error: otpError } = await supabase.auth.verifyOtp({
       email,
       token,
-      type: 'email'
+      type: 'signup'
     });
     
     if (otpError) {
@@ -227,6 +266,7 @@ const verifyOTP = async (req, res) => {
 
     if (userError) {
       if (userError.code === '23505') {
+        enhancedTempStorage.delete(email);
         return res.status(409).json({ 
           error: 'User already completed registration' 
         });
@@ -234,9 +274,7 @@ const verifyOTP = async (req, res) => {
       throw userError;
     }
 
-    // Clean up
     enhancedTempStorage.delete(email);
-
     console.log('✅ User registration completed for:', email);
 
     return res.json({ 
@@ -256,10 +294,8 @@ const verifyOTP = async (req, res) => {
 
   } catch (error) {
     console.error('Complete signup error:', error);
-    
-    // Clean up on error
     enhancedTempStorage.delete(email);
-    
+
     return res.status(400).json({ 
       error: error.message || 'Registration failed'
     });
@@ -540,6 +576,7 @@ const completePasswordReset = async (req, res) => {
 
 module.exports = {
   signUp,
+  resendSignupOTP,
   verifyOTP,
   loginWithPasswordAndOTP,
   verifyLoginOTP,
