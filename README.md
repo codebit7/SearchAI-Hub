@@ -103,10 +103,10 @@ cd <YOUR_PROJECT_NAME>
 ### 2. Frontend Setup
 
 ```bash
-# Install dependencies
-npm i
+cd frontend
+npm install
 
-# Start the development server
+# Start the frontend development server
 npm run dev
 ```
 
@@ -117,27 +117,37 @@ You can also edit files directly in GitHub or use GitHub Codespaces:
 ### 3. Backend Setup
 
 ```bash
-# Install Express server dependencies
 cd backend/express-server
 npm install
-
 ```
 
 ### 4. Environment Configuration
 
 #### Express Server (`backend/express-server/.env`)
-```bash
-cp env.example .env
-```
+Create a `.env` file in `backend/express-server` (there is no checked-in `env.example`):
+
 ```env
-SUPABASE_URL=your_supabase_url_here
+SUPABASE_URL=your_supabase_project_url_here
 SUPABASE_ANON_KEY=your_supabase_anon_key_here
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key_here
+RAINFOREST_API_KEY=your_rainforest_api_key_here
 PORT=3000
 NODE_ENV=development
 FLASK_SERVER_URL=http://localhost:5000
 ```
 
+Keep the service-role key private and never put it in the frontend. The backend also accepts
+`NEXT_PUBLIC_SUPABASE_URL` as the URL variable for compatibility with existing `.env` files.
+`RAINFOREST_API_KEY` is optional, but required for the product search API fallback; without it,
+the app returns only results collected directly from retailer pages and does not invent mock results.
+
+#### Frontend (`frontend/.env`)
+
+Set the backend URL used by the frontend. The Vite dev server runs on port `8080`, and the
+backend configuration above uses port `3000`:
+
+```env
+VITE_API_URL=http://localhost:3000
 ```
 
 ### 5. Database Setup
@@ -145,16 +155,28 @@ FLASK_SERVER_URL=http://localhost:5000
 1. Create a new Supabase project.
 2. Enable the **pgvector** extension in your Supabase project settings.
 3. Run `backend/database/schema.sql` in the Supabase SQL editor.
+4. In Supabase Authentication email templates, configure the **Confirm signup** template to
+   include the 6-digit code variable `{{ .Token }}`. Signup sends its verification email once;
+   the app verifies that code as a signup OTP.
+5. Supabase's built-in email provider is limited to 2 emails per hour. To allow 5 emails per hour,
+   configure a custom SMTP provider (or an Auth Send Email Hook), then open **Authentication →
+   Rate Limits** and set the email-sending limit to `5`. The per-address cooldown still applies.
+
+The history-table definitions, indexes, RLS policies, and grants are all in
+`backend/database/schema.sql`. For an existing database, run the relevant statements from that file
+in the Supabase SQL editor; no separate migration files are used.
 
 ### 6. Start All Servers
 
+Run these commands in two separate terminals:
+
 ```bash
-# Terminal 1 — Express server
+# Terminal 1 — Express backend
 cd backend/express-server
-npm run dev
+npm run start
 
-
-# Terminal 2 — Frontend
+# Terminal 2 — Vite frontend
+cd frontend
 npm run dev
 ```
 
