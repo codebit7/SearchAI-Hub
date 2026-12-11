@@ -423,7 +423,7 @@ const fetchRecommendedJobs = async (history) => {
   try {
     // Get the most recent search from history
     const mostRecentSearch = history[0];
-    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
     
     const requestBody = {
       query: mostRecentSearch.query,
@@ -527,7 +527,7 @@ const loadGeminiRecommendationsFromCache = (searchQuery, country, city) => {
 // fetchJobs function with user_id
 const fetchJobs = async (searchData, userId) => {
   try {
-    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+    const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
     const cacheKey = generateCacheKey(searchData, userId);
     
     if (jobCache.has(cacheKey)) {
