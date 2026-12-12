@@ -17,6 +17,7 @@ import ThemeToggle from "./components/ThemeToggle.jsx";
 import Login from "./pages/auth/Login.jsx";
 import Register from "./pages/auth/Register.jsx";
 import ForgotPassword from "./pages/auth/ForgotPassword.jsx";
+import GoogleCallback from "./pages/auth/GoogleCallback.jsx";
 import JobDetail from "./pages/JobDetail";
 import History from "./pages/History";
 import ProductDetail from "./pages/ProductDetail";
@@ -46,6 +47,7 @@ const Layout = () => {
               <Route path="/auth/login" element={<Login />} />
               <Route path="/auth/register" element={<Register />} />
               <Route path="/auth/forgot-password" element={<ForgotPassword />} />
+              <Route path="/auth/google/callback" element={<GoogleCallback />} />
               
               <Route path="/jobs/:id" element={<JobDetail />} />
               <Route path="/products/:id" element={<ProductDetail />} />

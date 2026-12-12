@@ -371,11 +371,7 @@ const Login = () => {
   };
 
   const handleGoogleLogin = () => {
-    // For now, show a toast. You can implement Google OAuth later
-    toast({
-      title: "Google login",
-      description: "Google login functionality would be implemented here",
-    });
+    window.location.assign(`${API_BASE_URL}/google`);
   };
 
   const startForgotPassword = () => {

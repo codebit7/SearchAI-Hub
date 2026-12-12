@@ -6,48 +6,176 @@ const tempRegistrationData = new Map();
 const tempLogins = new Map();
 const tempPasswordResets = new Map();
 const emailRateLimitMessage =
-  'Supabase email sending is rate-limited. The built-in provider allows 2 emails per hour; configure custom SMTP or an Email Hook to raise the project limit to 5. Per-address cooldowns may still apply.';
+  'Too many requests';
 
-// Enhanced storage with debugging
+const getOAuthRedirectUrl = (baseUrl, path) => {
+  const normalizedBaseUrl = baseUrl || `http://localhost:${process.env.PORT || 3000}`;
+  return new URL(path, normalizedBaseUrl).toString();
+};
+
+const getOAuthProfile = (authUser) => {
+  const metadata = authUser.user_metadata || {};
+  const fullName = metadata.full_name || metadata.name || authUser.email?.split('@')[0] || 'Google User';
+  const firstName = metadata.given_name || metadata.first_name || fullName.split(/\s+/)[0];
+  const lastName =
+    metadata.family_name ||
+    metadata.last_name ||
+    fullName.split(/\s+/).slice(1).join(' ') ||
+    '';
+
+  return {
+    id: authUser.id,
+    email: authUser.email,
+    first_name: firstName,
+    last_name: lastName,
+    full_name: fullName,
+    role: 'user',
+    email_verified: true
+  };
+};
+
+const ensureOAuthUser = async (authUser) => {
+  const { data: existingUser, error: lookupError } = await supabaseDB
+    .from('users')
+    .select('*')
+    .eq('id', authUser.id)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+  if (existingUser) return existingUser;
+
+  const profile = getOAuthProfile(authUser);
+  const now = new Date().toISOString();
+  const { data: createdUser, error: createError } = await supabaseDB
+    .from('users')
+    .insert({
+      ...profile,
+      password_hash: null,
+      created_at: authUser.created_at || now,
+      updated_at: now
+    })
+    .select()
+    .single();
+
+  if (createError) throw createError;
+  return createdUser;
+};
+
+const initiateGoogleOAuth = async (req, res) => {
+  try {
+    const backendUrl =
+      process.env.BACKEND_URL ||
+      `${req.protocol}://${req.get('host')}`;
+    const callbackUrl =
+      process.env.GOOGLE_OAUTH_CALLBACK_URL ||
+      getOAuthRedirectUrl(backendUrl, '/api/auth/google/callback');
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: callbackUrl,
+        skipBrowserRedirect: true
+      }
+    });
+
+    if (error) throw error;
+    if (!data?.url) throw new Error('Google OAuth URL was not generated');
+
+    return res.redirect(data.url);
+  } catch (error) {
+    return res.status(400).json({ error: error.message || 'Could not start Google login' });
+  }
+};
+
+const googleOAuthCallback = (req, res) => {
+  const frontendUrl =
+    process.env.FRONTEND_URL ||
+    (process.env.NODE_ENV === 'production'
+      ? 'https://search-ai-hub-theta.vercel.app'
+      : 'http://localhost:8080');
+  const frontendCallbackUrl = getOAuthRedirectUrl(
+    frontendUrl,
+    '/auth/google/callback'
+  );
+  const redirectUrl = new URL(frontendCallbackUrl);
+
+  if (req.query.error) {
+    redirectUrl.searchParams.set('error', req.query.error_description || req.query.error);
+  } else if (req.query.code) {
+    redirectUrl.searchParams.set('code', req.query.code);
+  } else {
+    redirectUrl.searchParams.set('error', 'Google OAuth callback did not include a code');
+  }
+
+  return res.redirect(redirectUrl.toString());
+};
+
+const exchangeGoogleOAuthCode = async (req, res) => {
+  const { code } = req.body;
+
+  if (!code || typeof code !== 'string') {
+    return res.status(400).json({ error: 'Google OAuth code is required' });
+  }
+
+  try {
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (error) throw error;
+    if (!data?.session || !data?.user) {
+      throw new Error('Google OAuth did not return a session');
+    }
+
+    const user = await ensureOAuthUser(data.user);
+
+    return res.json({
+      user: {
+        id: user.id,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        full_name: user.full_name,
+        email: user.email,
+        role: user.role,
+        email_verified: user.email_verified,
+        created_at: user.created_at,
+        userType: 'users'
+      },
+      session: data.session
+    });
+  } catch (error) {
+    return res.status(400).json({
+      error: error.message || 'Google login failed'
+    });
+  }
+};
+
 const enhancedTempStorage = {
   set: (key, value) => {
     tempRegistrationData.set(key, {
       ...value,
       storedAt: Date.now(),
-      expiresAt: Date.now() + 30 * 60 * 1000 // 30 minutes
+      expiresAt: Date.now() + 30 * 60 * 1000
     });
-    console.log(`✅ Temp data stored for: ${key}`);
-    console.log(`📝 Current keys:`, Array.from(tempRegistrationData.keys()));
   },
   
   get: (key) => {
     const item = tempRegistrationData.get(key);
     if (!item) {
-      console.log(`❌ No temp data found for: ${key}`);
-      console.log(`📝 Available keys:`, Array.from(tempRegistrationData.keys()));
       return null;
     }
     
     if (Date.now() > item.expiresAt) {
       tempRegistrationData.delete(key);
-      console.log(`⏰ Temp data expired for: ${key}`);
       return null;
     }
     
-    console.log(`✅ Temp data found for: ${key}`);
     return item;
   },
   
   delete: (key) => {
     tempRegistrationData.delete(key);
-    console.log(`🗑️ Temp data deleted for: ${key}`);
   }
 };
 
-// Helper function to determine table based on role/email
 const getUserTableAndData = async (email) => {
   try {
-    // Check in users table first
     let { data: user, error: userError } = await supabaseDB
       .from('users')
       .select('id, password_hash, role, email_verified, first_name, last_name, full_name, created_at')
@@ -62,7 +190,6 @@ const getUserTableAndData = async (email) => {
       };
     }
 
-    // Check in admins table
     let { data: admin, error: adminError } = await supabaseDB
       .from('admins')
       .select('id, password_hash, role, email_verified, first_name, last_name, full_name, created_at')
@@ -79,16 +206,13 @@ const getUserTableAndData = async (email) => {
 
     return { exists: false };
   } catch (error) {
-    console.error('Error checking user tables:', error);
     return { exists: false };
   }
 };
 
-// Registration with OTP (USERS ONLY)
 const signUp = async (req, res) => {
   const { firstname, lastname, email, password, confirmpassword } = req.body;
 
-  // Validate email format
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(email)) {
     return res.status(400).json({ error: 'Invalid email format' });
@@ -103,13 +227,11 @@ const signUp = async (req, res) => {
   }
 
   try {
-    // Check if user already exists in ANY table
     const { exists } = await getUserTableAndData(email);
     if (exists) {
       return res.status(409).json({ error: 'User/Admin already exists' });
     }
 
-    // Create the user with password in Supabase Auth
     const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
       email,
       password,
@@ -118,7 +240,7 @@ const signUp = async (req, res) => {
           first_name: firstname,
           last_name: lastname,
           full_name: `${firstname} ${lastname}`,
-          role: 'user'  // Always user for registration
+          role: 'user'
         }
       }
     });
@@ -131,17 +253,14 @@ const signUp = async (req, res) => {
       throw signUpError;
     }
 
-    // Store registration data temporarily
     enhancedTempStorage.set(email, {
       firstname,
       lastname,
       email,
       password,
-      role: 'user'  // Always user for registration
+      role: 'user'
     });
 
-    // Supabase signUp sends the signup verification email. Only resend it when
-    // Auth already had an uncompleted signup for this email.
     if (authUserAlreadyExists) {
       const { error: resendError } = await supabase.auth.resend({
         type: 'signup',
@@ -157,8 +276,6 @@ const signUp = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Registration error:', error);
-
     const isRateLimited = error.status === 429 || error.code === 'over_email_send_rate_limit';
     if (!isRateLimited) {
       enhancedTempStorage.delete(email);
@@ -194,8 +311,6 @@ const resendSignupOTP = async (req, res) => {
       email
     });
   } catch (error) {
-    console.error('Signup OTP resend error:', error);
-
     const isRateLimited = error.status === 429 || error.code === 'over_email_send_rate_limit';
     return res.status(isRateLimited ? 429 : 400).json({
       error: isRateLimited
@@ -205,17 +320,13 @@ const resendSignupOTP = async (req, res) => {
   }
 };
 
-// Verify OTP and complete registration (USERS ONLY)
 const verifyOTP = async (req, res) => {
   const { email, token } = req.body;
 
-  // Validate email format first
   const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   if (!emailRegex.test(email)) {
     return res.status(400).json({ error: 'Invalid email format' });
   }
-
-  console.log('🔐 Verifying OTP for:', email);
 
   try {
     const storedData = enhancedTempStorage.get(email);
@@ -227,7 +338,6 @@ const verifyOTP = async (req, res) => {
 
     const { firstname, lastname, password, role } = storedData;
 
-    // Verify OTP
     const { data: otpData, error: otpError } = await supabase.auth.verifyOtp({
       email,
       token,
@@ -235,7 +345,6 @@ const verifyOTP = async (req, res) => {
     });
     
     if (otpError) {
-      console.error('OTP verification error:', otpError);
       return res.status(400).json({ 
         error: 'Invalid or expired OTP. Please try again.' 
       });
@@ -243,10 +352,8 @@ const verifyOTP = async (req, res) => {
 
     const user_id = otpData.user.id;
 
-    // Hash password for storage
     const passwordHash = await bcrypt.hash(password, 10);
 
-    // Create user in users table (only users can register)
     const { data: userData, error: userError } = await supabaseDB
       .from('users')
       .insert({
@@ -275,8 +382,6 @@ const verifyOTP = async (req, res) => {
     }
 
     enhancedTempStorage.delete(email);
-    console.log('✅ User registration completed for:', email);
-
     return res.json({ 
       message: 'Registration complete',
       user: {
@@ -293,7 +398,6 @@ const verifyOTP = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Complete signup error:', error);
     enhancedTempStorage.delete(email);
 
     return res.status(400).json({ 
@@ -302,30 +406,25 @@ const verifyOTP = async (req, res) => {
   }
 };
 
-// UNIFIED LOGIN for both Users and Admins
 const loginWithPasswordAndOTP = async (req, res) => {
   const { email, password } = req.body;
 
   try {
-    // Check in both tables
     const { table, data: user, exists } = await getUserTableAndData(email);
 
     if (!exists) {
       return res.status(404).json({ error: 'Account not found' });
     }
 
-    // Check if email is verified
     if (!user.email_verified) {
       return res.status(403).json({ error: 'Please verify your email first' });
     }
 
-    // Verify password
     const validPassword = await bcrypt.compare(password, user.password_hash);
     if (!validPassword) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
 
-    // Store user data temporarily
     tempLogins.set(email, {
       userId: user.id,
       role: user.role,
@@ -339,9 +438,6 @@ const loginWithPasswordAndOTP = async (req, res) => {
       }
     });
 
-    console.log(`Stored login temp data for ${email} (${table})`);
-
-    // Send OTP
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email,
       options: {
@@ -353,27 +449,20 @@ const loginWithPasswordAndOTP = async (req, res) => {
 
     return res.json({ 
       message: 'OTP sent to email',
-      userType: table // Return whether it's user or admin for frontend reference
+      userType: table
     });
 
   } catch (error) {
-    console.error('Login error:', error);
-    
-    // Clean up on error
     tempLogins.delete(email);
     
     return res.status(400).json({ error: error.message });
   }
 };
 
-// UNIFIED Verify login OTP for both Users and Admins
 const verifyLoginOTP = async (req, res) => {
   const { email, token } = req.body;
 
-  console.log('Verifying login OTP for:', email);
-
   try {
-    // Verify OTP - this creates the session
     const { data, error: otpError } = await supabase.auth.verifyOtp({
       email,
       token,
@@ -382,13 +471,11 @@ const verifyLoginOTP = async (req, res) => {
 
     if (otpError) throw otpError;
 
-    // Get stored user data
     const loginData = tempLogins.get(email);
     if (!loginData) {
       throw new Error('Login session expired');
     }
 
-    // Get updated user data from the appropriate table
     const { data: user, error: userError } = await supabaseDB
       .from(loginData.table)
       .select('*')
@@ -399,10 +486,8 @@ const verifyLoginOTP = async (req, res) => {
       throw new Error('User profile not found');
     }
 
-    // Clean up
     tempLogins.delete(email);
 
-    // Return the session and user information
     return res.json({
       user: {
         id: user.id,
@@ -413,15 +498,12 @@ const verifyLoginOTP = async (req, res) => {
         role: user.role,
         email_verified: user.email_verified,
         created_at: user.created_at,
-        userType: loginData.table // Include user type in response
+        userType: loginData.table
       },
       session: data.session
     });
 
   } catch (error) {
-    console.error('OTP verification error:', error);
-    
-    // Clean up on error
     tempLogins.delete(email);
     
     return res.status(400).json({ 
@@ -431,12 +513,10 @@ const verifyLoginOTP = async (req, res) => {
   }
 };
 
-// UNIFIED Password reset for both Users and Admins
 const initiatePasswordReset = async (req, res) => {
   const { email } = req.body;
 
   try {
-    // Check if email exists in any table
     const { table, data: user, exists } = await getUserTableAndData(email);
 
     if (!exists) {
@@ -447,14 +527,12 @@ const initiatePasswordReset = async (req, res) => {
       return res.status(403).json({ error: 'Account not verified. Please verify your account first.' });
     }
 
-    // Store the reset data temporarily
     tempPasswordResets.set(email, {
       userId: user.id,
       table: table,
       verified: false
     });
 
-    // Send OTP
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email,
       options: {
@@ -466,25 +544,20 @@ const initiatePasswordReset = async (req, res) => {
 
     return res.json({ 
       message: 'OTP sent to email for password reset',
-      userType: table // Optional: let frontend know what type of account
+      userType: table
     });
 
   } catch (error) {
-    console.error('Password reset initiation error:', error);
-    
-    // Clean up on error
     tempPasswordResets.delete(email);
     
     return res.status(400).json({ error: error.message });
   }
 };
 
-// UNIFIED Verify password reset OTP
 const verifyPasswordResetOTP = async (req, res) => {
   const { email, token } = req.body;
 
   try {
-    // Verify OTP
     const { error: otpError } = await supabase.auth.verifyOtp({
       email,
       token,
@@ -493,13 +566,11 @@ const verifyPasswordResetOTP = async (req, res) => {
 
     if (otpError) throw otpError;
 
-    // Get stored reset data
     const resetData = tempPasswordResets.get(email);
     if (!resetData) {
       throw new Error('Password reset session expired or not found');
     }
 
-    // Mark as verified
     tempPasswordResets.set(email, {
       ...resetData,
       verified: true
@@ -511,40 +582,31 @@ const verifyPasswordResetOTP = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Password reset OTP verification error:', error);
-    
-    // Clean up on error
     tempPasswordResets.delete(email);
     
     return res.status(400).json({ error: error.message });
   }
 };
 
-// UNIFIED Complete password reset for both Users and Admins
 const completePasswordReset = async (req, res) => {
   const { email, newPassword, confirmPassword } = req.body;
 
   try {
-    // Validate passwords match
     if (newPassword !== confirmPassword) {
       return res.status(400).json({ error: 'Passwords do not match' });
     }
 
-    // Check password strength
     if (newPassword.length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
     }
 
-    // Get stored reset data
     const resetData = tempPasswordResets.get(email);
     if (!resetData || !resetData.verified) {
       return res.status(403).json({ error: 'OTP not verified or session expired' });
     }
 
-    // Hash new password
     const newPasswordHash = await bcrypt.hash(newPassword, 10);
 
-    // Update password in the appropriate table
     const { error: updateError } = await supabaseDB
       .from(resetData.table)
       .update({ 
@@ -555,7 +617,6 @@ const completePasswordReset = async (req, res) => {
 
     if (updateError) throw updateError;
 
-    // Clean up
     tempPasswordResets.delete(email);
 
     return res.json({ 
@@ -564,9 +625,6 @@ const completePasswordReset = async (req, res) => {
     });
 
   } catch (error) {
-    console.error('Password reset completion error:', error);
-    
-    // Clean up on error
     tempPasswordResets.delete(email);
     
     return res.status(400).json({ error: error.message });
@@ -583,5 +641,8 @@ module.exports = {
   initiatePasswordReset,
   verifyPasswordResetOTP,
   completePasswordReset,
-  getUserTableAndData // Export for testing or other uses
+  initiateGoogleOAuth,
+  googleOAuthCallback,
+  exchangeGoogleOAuthCode,
+  getUserTableAndData
 };
