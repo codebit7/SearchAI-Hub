@@ -30,8 +30,8 @@ app.use(limiter);
 // CORS configuration - FIXED
 app.use(cors({
   origin: process.env.NODE_ENV === 'production' 
-    ? ['https://your-frontend-domain.com'] 
-    : ['http://localhost:3000', 'http://localhost:3001', 'http://localhost:8080'], // Added 8080
+    ? [(process.env.FRONTEND_URL || 'https://search-ai-hub-theta.vercel.app').replace(/\/+$/, '')] 
+    : '*',
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']

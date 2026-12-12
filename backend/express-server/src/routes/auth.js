@@ -9,7 +9,10 @@ const {
   verifyLoginOTP,
   initiatePasswordReset,
   verifyPasswordResetOTP,
-  completePasswordReset
+  completePasswordReset,
+  initiateGoogleOAuth,
+  googleOAuthCallback,
+  exchangeGoogleOAuthCode
 } = require('../controllers/authController');
 const { adminMiddleware } = require('../middleware/adminMiddleware');
 
@@ -26,6 +29,11 @@ router.post('/verify-login', verifyLoginOTP);
 router.post('/forgot-password', initiatePasswordReset);
 router.post('/verify-reset-otp', verifyPasswordResetOTP);
 router.post('/reset-password', completePasswordReset);
+
+// Google OAuth routes
+router.get('/google', initiateGoogleOAuth);
+router.get('/google/callback', googleOAuthCallback);
+router.post('/google/callback', exchangeGoogleOAuthCode);
 
 
 // Admin-only login status check
