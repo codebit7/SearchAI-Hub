@@ -50,14 +50,17 @@ if (process.env.NODE_ENV === 'development') {
 }
 
 // Health check endpoint
-app.get('/health', (req, res) => {
+const healthCheck = (req, res) => {
   res.json({ 
     status: 'ok', 
     service: 'express-server', 
     port: PORT,
     timestamp: new Date().toISOString()
   });
-});
+};
+
+app.get('/', healthCheck);
+app.get('/health', healthCheck);
 
 // API routes
 app.use('/api/auth', auth);
@@ -82,8 +85,8 @@ app.use('*', (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`🚀 Express server is running on port ${PORT}`);
-  console.log(`📊 Environment: ${process.env.NODE_ENV || 'development'}`);
-  console.log(`🔗 Health check: http://localhost:${PORT}/health`);
-  console.log(`🌐 CORS enabled for: http://localhost:8080`);
+  console.log(` Express server is running on port ${PORT}`);
+  console.log(` Environment: ${process.env.NODE_ENV || 'development'}`);
+  
+ 
 });
