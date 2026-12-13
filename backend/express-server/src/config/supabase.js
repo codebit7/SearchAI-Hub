@@ -10,18 +10,23 @@ if (!supabaseUrl || !supabaseKey) {
   );
 }
 
-// Create Supabase client with service role key for admin operations
 const supabase = createClient(supabaseUrl, supabaseKey, {
   auth: {
-    autoRefreshToken: true,
-    persistSession: true,
-    detectSessionInUrl: true,
+    autoRefreshToken: false,
+    persistSession: true, 
+    detectSessionInUrl: false,
     flowType: 'pkce'
   }
 });
 
-// Create another client for database operations if needed
-const supabaseDB = createClient(supabaseUrl, supabaseKey);
+
+const supabaseDB = createClient(supabaseUrl, supabaseKey, {
+  auth: {
+    autoRefreshToken: false,
+    persistSession: false,
+    detectSessionInUrl: false
+  }
+});
 
 module.exports = {
   supabase,

@@ -9,9 +9,22 @@ CREATE TABLE IF NOT EXISTS public.users (
     last_name TEXT,
     full_name TEXT,
     email TEXT UNIQUE NOT NULL,
+    password_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    email_verified BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
+
+-- Add columns required by the authentication backend to existing databases.
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS password_hash TEXT;
+
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+
+ALTER TABLE public.users
+    ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Search history table
 CREATE TABLE IF NOT EXISTS public.search_history (
