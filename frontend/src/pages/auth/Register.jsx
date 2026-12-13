@@ -159,6 +159,9 @@ const Register = () => {
         localStorage.setItem('refresh_token', data.session.refresh_token);
         localStorage.setItem('user', JSON.stringify(data.session.user));
       }
+      if (data.user) {
+        localStorage.setItem('user_info', JSON.stringify(data.user));
+      }
 
       toast({
         title: "Registration successful!",
