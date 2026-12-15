@@ -4,7 +4,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
-import Index from "./pages/Index.jsx";
+import HomePage from "./pages/HomePage.jsx";
 import JobSearch from "./pages/JobSearch.jsx";
 import ProductSearch from "./pages/ProductSearch.jsx";
 import UniversitySearch from "./pages/UniversitySearch.jsx";
@@ -13,7 +13,6 @@ import NotFound from "./pages/NotFound.jsx";
 import Navbar from "./components/Navbar.jsx";
 import ThemeToggle from "./components/ThemeToggle.jsx";
 
-// Auth pages
 import Login from "./pages/auth/Login.jsx";
 import Register from "./pages/auth/Register.jsx";
 import ForgotPassword from "./pages/auth/ForgotPassword.jsx";
@@ -23,7 +22,6 @@ import History from "./pages/History";
 import ProductDetail from "./pages/ProductDetail";
 import UniversityDetail from "./pages/UniversityDetail";
 import ScholarshipDetail from "./pages/ScholarshipDetail";
-import AdminDashboard from "./pages/admin/Dashboard.jsx";
 import Profile from "./pages/Profile.jsx";
 
 const queryClient = new QueryClient();
@@ -36,7 +34,7 @@ const Layout = () => {
     <div className="relative min-h-screen">
       {!isAdminRoute && <Navbar />}
       <Routes>
-              <Route path="/" element={<Index />} />
+              <Route path="/" element={<HomePage />} />
               <Route path="/jobs" element={<JobSearch />} />
               <Route path="/products" element={<ProductSearch />} />
               <Route path="/universities" element={<UniversitySearch />} />
@@ -53,7 +51,6 @@ const Layout = () => {
               <Route path="/products/:id" element={<ProductDetail />} />
               <Route path="/universities/:id" element={<UniversityDetail />} />
               <Route path="/scholarships/:id" element={<ScholarshipDetail />} />
-              {/* <Route path="/admin" element={<AdminDashboard />} /> */}
               <Route path="*" element={<NotFound />} />
             </Routes>
       {!isAdminRoute && <ThemeToggle />}
